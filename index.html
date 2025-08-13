@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Contract Builder</title>
+  <style>
+    :root{
+      --bg:#f6f7fb; --card:#fff; --accent:#275efe; --muted:#666;
+      --radius:12px; --pad:18px;
+    }
+    body{
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      background: linear-gradient(180deg,#eef2ff 0%,var(--bg) 100%);
+      margin:0; padding:24px; color:#111;
+      -webkit-font-smoothing:antialiased;
+    }
+
+    .wrap{max-width:1100px;margin:0 auto;display:grid;gap:18px;grid-template-columns: 380px 1fr;}
+    .card{background:var(--card);border-radius:var(--radius);box-shadow:0 6px 18px rgba(30,40,80,0.06);padding:var(--pad);}
+
+    h2{margin:0 0 12px 0;font-size:18px;color:var(--accent);}
+    label{display:block;font-size:13px;color:var(--muted);margin-top:12px;}
+    input[type="text"], input[type="date"], textarea{
+      width:100%; padding:10px 12px; margin-top:6px; border-radius:8px; border:1px solid #e6e9f2;
+      font-size:14px; box-sizing:border-box;
+      background:linear-gradient(180deg,#fff,#fbfdff);
+    }
+    textarea{min-height:120px;resize:vertical;}
+
+    .controls{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;}
+    button{
+      background:var(--accent); color:#fff; border:0; padding:10px 12px; border-radius:10px; cursor:pointer;
+      font-weight:600;
+    }
+    button.ghost{background:transparent;color:var(--accent);border:1px solid #d6d9ff;}
+    button.warn{background:#e74c3c;}
+
+    /* Preview area */
+    .preview{
+      padding:26px; line-height:1.55; color:#111; font-size:15px;
+      min-height:420px; border-left:6px solid #f0f4ff;
+      background: linear-gradient(180deg,#ffffff 0%, #fbfdff 100%);
+    }
+
+    .contract-title{font-size:20px;margin-bottom:10px;font-weight:700}
+    .clause{margin-top:14px;}
+    .signature-line{height:90px; display:flex; align-items:flex-end; gap:12px; margin-top:18px;}
+    .sig-img{max-height:80px; border-bottom:1px solid #ddd; padding-bottom:6px;}
+    /* Small devices: stack */
+    @media (max-width:880px){
+      .wrap{grid-template-columns: 1fr; padding-bottom:60px;}
+    }
+
+    /* signature canvas area */
+    .sig-pad{border:1px dashed #dfe7ff;border-radius:8px;padding:10px;margin-top:8px;}
+    canvas{touch-action: none; border-radius:6px; background:#fff;}
+    small{color:var(--muted)}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- LEFT: form -->
+    <div class="card">
+      <h2>Contract Inputs</h2>
+
+      <label for="partyA">Party A (Name)</label>
+      <input id="partyA" type="text" placeholder="Alice Corporation" value="Alice Corporation">
+
+      <label for="partyB">Party B (Name)</label>
+      <input id="partyB" type="text" placeholder="Bob Trading Ltd." value="Bob Trading Ltd.">
+
+      <label for="contractDate">Date</label>
+      <input id="contractDate" type="date">
+
+      <label for="terms">Main Terms (editable)</label>
+      <textarea id="terms">1. Party A will provide consulting services to Party B as described below.
+2. Payment: Party B will pay Party A $5,000 within 30 days of invoice.
+3. Confidentiality: Both parties agree to keep confidential information private.
+4. Termination: This agreement may be terminated with 30 days' notice.</textarea>
+
+      <div class="controls">
+        <button id="genBtn">Generate / Update Contract</button>
+        <button id="clearBtn" class="ghost">Clear Fields</button>
+        <button id="printBtn" class="">Print / Save as PDF</button>
+      </div>
+
+      <hr style="margin:14px 0;border:none;border-top:1px solid #f0f2ff">
+
+      <h2>Signature</h2>
+      <small>Draw your signature below (mouse or touch). Click "Insert Signature" to add it to the contract preview.</small>
+
+      <div class="sig-pad">
+        <canvas id="sigCanvas" width="340" height="120"></canvas>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <button id="insertSig">Insert Signature</button>
+          <button id="clearSig" class="ghost">Clear Signature</button>
+        </div>
+      </div>
+
+      <p style="margin-top:12px;font-size:13px;color:var(--muted)">Tip: After inserting signature, click Print and choose "Save as PDF" in your system print dialog to save the contract as PDF.</p>
+    </div>
+
+    <!-- RIGHT: preview -->
+    <div class="card">
+      <div id="preview" class="preview" contenteditable="false">
+        <!-- contract content filled by JS -->
+      </div>
+      <div style="margin-top:12px; display:flex; justify-content:space-between; gap:12px;">
+        <small style="color:var(--muted)">Preview is not editable by default. Click "Generate / Update" after changing inputs.</small>
+        <div>
+          <button id="toggleEdit" class="ghost">Enable Inline Edit</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Elements
+    const partyA = document.getElementById('partyA');
+    const partyB = document.getElementById('partyB');
+    const contractDate = document.getElementById('contractDate');
+    const terms = document.getElementById('terms');
+    const genBtn = document.getElementById('genBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const printBtn = document.getElementById('printBtn');
+    const preview = document.getElementById('preview');
+    const toggleEdit = document.getElementById('toggleEdit');
+
+    // Signature canvas
+    const sigCanvas = document.getElementById('sigCanvas');
+    const insertSigBtn = document.getElementById('insertSig');
+    const clearSigBtn = document.getElementById('clearSig');
+    const ctx = sigCanvas.getContext('2d');
+
+    // Simple drawing on canvas
+    let drawing = false;
+    let last = {x:0,y:0};
+
+    function setCanvasEvents(canvas){
+      function pointerPos(e){
+        const rect = canvas.getBoundingClientRect();
+        const p = (e.touches && e.touches[0]) || e;
+        return { x: (p.clientX - rect.left), y: (p.clientY - rect.top) };
+      }
+
+      canvas.addEventListener('pointerdown', (e)=>{
+        drawing = true;
+        const p = pointerPos(e);
+        last.x = p.x; last.y = p.y;
+      });
+      canvas.addEventListener('pointermove', (e)=>{
+        if(!drawing) return;
+        const p = pointerPos(e);
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = "#111";
+        ctx.beginPath();
+        ctx.moveTo(last.x, last.y);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+        last.x = p.x; last.y = p.y;
+      });
+      window.addEventListener('pointerup', ()=> drawing = false);
+
+      // support touch
+      canvas.addEventListener('touchstart', (e)=> e.preventDefault(), {passive:false});
+    }
+
+    // initialize canvas look
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0,0,sigCanvas.width,sigCanvas.height);
+
+    setCanvasEvents(sigCanvas);
+
+    clearSigBtn.addEventListener('click', ()=>{
+      ctx.clearRect(0,0,sigCanvas.width,sigCanvas.height);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0,0,sigCanvas.width,sigCanvas.height);
+    });
+
+    // generate preview text (simple contract)
+    function buildContractHtml(){
+      const a = escapeHtml(partyA.value || "__________");
+      const b = escapeHtml(partyB.value || "__________");
+      const d = contractDate.value ? new Date(contractDate.value).toLocaleDateString() : (new Date()).toLocaleDateString();
+      const termsLines = (terms.value || "").split("\\n").join("\n").split(/\n/).map(l=>`<div>${escapeHtml(l)}</div>`).join('');
+
+      return `
+        <div class="contract-title">Contract Agreement</div>
+        <div>THIS AGREEMENT is made on <strong>${d}</strong> between <strong>${a}</strong> ("Party A") and <strong>${b}</strong> ("Party B").</div>
+
+        <div class="clause">
+          <strong>BACKGROUND</strong>
+          <div>Party A agrees to perform the services and Party B agrees to pay as set out below.</div>
+        </div>
+
+        <div class="clause">
+          <strong>TERMS</strong>
+          <div>${termsLines}</div>
+        </div>
+
+        <div class="clause">
+          <strong>MISCELLANEOUS</strong>
+          <div>Governing Law: This agreement is governed by the law of the applicable jurisdiction.</div>
+        </div>
+
+        <div class="clause signature-line">
+          <div style="flex:1">
+            <div>__________________________</div>
+            <div><strong>Party A:</strong> ${a}</div>
+          </div>
+          <div style="flex:1">
+            <div>__________________________</div>
+            <div><strong>Party B:</strong> ${b}</div>
+          </div>
+        </div>
+
+        <div id="signatureContainer" class="clause" style="margin-top:6px;"></div>
+
+        <div style="margin-top:14px;color:var(--muted);font-size:12px;">(This contract was generated by Contract Builder — make sure you and the other party review and sign.)</div>
+      `;
+    }
+
+    function escapeHtml(text){
+      // minimal escaping
+      return String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
